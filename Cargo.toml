@@ -1,0 +1,13 @@
+[package]
+name = "vole-in-rust"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+description = "Rust implementation of cloudflareresearch/vole-mole (PomFRIT, VOLE-IHAT, VOLE-ACT)"
+repository = "https://github.com/sovright/vole_in_rust"
+
+[dependencies]
+getrandom = "0.2"
+aes = "0.8"
+
+[dev-dependencies]
