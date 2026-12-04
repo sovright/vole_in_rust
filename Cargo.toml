@@ -9,5 +9,6 @@ repository = "https://github.com/sovright/vole_in_rust"
 [dependencies]
 getrandom = "0.2"
 aes = "0.8"
+zeroize = "1"
 
 [dev-dependencies]

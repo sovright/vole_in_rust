@@ -1,5 +1,7 @@
 //! VOLE-ACT, a post-quantum Anonymous Credit Token protocol.
 
+use zeroize::Zeroize;
+
 use crate::crt_tables::SECPAR_BYTES;
 use crate::dst::{
     Dst, ACT_COM_DST, ACT_ISSUE_PROOF_DST, ACT_ISSUE_SEED_DST, ACT_SPEND_COMBINE_DST,
@@ -476,12 +478,46 @@ pub struct PendingToken {
 }
 
 impl PendingToken {
+    pub const BYTES: usize = NF_BYTES + R_BYTES + CREDIT_BYTES + COMMITMENT_BYTES;
+
     pub fn nf(&self) -> &Nullifier {
         &self.nf
     }
 
     pub fn r(&self) -> &Opening {
         &self.r
+    }
+
+    pub fn t_init(&self) -> Credits {
+        self.t_init
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        let mut off = 0;
+        out[off..off + NF_BYTES].copy_from_slice(&self.nf);
+        off += NF_BYTES;
+        out[off..off + R_BYTES].copy_from_slice(&self.r);
+        off += R_BYTES;
+        out[off..off + CREDIT_BYTES].copy_from_slice(&self.t_init.to_le_bytes());
+        off += CREDIT_BYTES;
+        out[off..off + COMMITMENT_BYTES].copy_from_slice(&self.c);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        let mut off = 0;
+        let nf = bytes[off..off + NF_BYTES].try_into().ok()?;
+        off += NF_BYTES;
+        let r = bytes[off..off + R_BYTES].try_into().ok()?;
+        off += R_BYTES;
+        let t_init = Credits::from_le_bytes(bytes[off..off + CREDIT_BYTES].try_into().ok()?);
+        off += CREDIT_BYTES;
+        let c = bytes[off..off + COMMITMENT_BYTES].try_into().ok()?;
+        Some(Self { nf, r, t_init, c })
     }
 
     pub fn finalize_issue(self, pk: &PublicKey, response: &IssueResponse) -> Option<Token> {
@@ -498,6 +534,14 @@ impl PendingToken {
     }
 }
 
+impl Drop for PendingToken {
+    fn drop(&mut self) {
+        self.nf.zeroize();
+        self.r.zeroize();
+        self.c.zeroize();
+    }
+}
+
 pub struct PendingSpend {
     nf: Nullifier,
     t: Credits,
@@ -506,6 +550,8 @@ pub struct PendingSpend {
 }
 
 impl PendingSpend {
+    pub const BYTES: usize = NF_BYTES + CREDIT_BYTES + R_BYTES + COMMITMENT_BYTES;
+
     pub fn nf(&self) -> &Nullifier {
         &self.nf
     }
@@ -516,6 +562,34 @@ impl PendingSpend {
 
     pub fn r(&self) -> &Opening {
         &self.r
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        let mut off = 0;
+        out[off..off + NF_BYTES].copy_from_slice(&self.nf);
+        off += NF_BYTES;
+        out[off..off + CREDIT_BYTES].copy_from_slice(&self.t.to_le_bytes());
+        off += CREDIT_BYTES;
+        out[off..off + R_BYTES].copy_from_slice(&self.r);
+        off += R_BYTES;
+        out[off..off + COMMITMENT_BYTES].copy_from_slice(&self.c);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        let mut off = 0;
+        let nf = bytes[off..off + NF_BYTES].try_into().ok()?;
+        off += NF_BYTES;
+        let t = Credits::from_le_bytes(bytes[off..off + CREDIT_BYTES].try_into().ok()?);
+        off += CREDIT_BYTES;
+        let r = bytes[off..off + R_BYTES].try_into().ok()?;
+        off += R_BYTES;
+        let c = bytes[off..off + COMMITMENT_BYTES].try_into().ok()?;
+        Some(Self { nf, t, r, c })
     }
 
     pub fn finalize_spend(self, pk: &PublicKey, response: &SpendResponse) -> Option<Token> {
@@ -540,6 +614,14 @@ impl PendingSpend {
     }
 }
 
+impl Drop for PendingSpend {
+    fn drop(&mut self) {
+        self.nf.zeroize();
+        self.r.zeroize();
+        self.c.zeroize();
+    }
+}
+
 pub struct Token {
     nf: Nullifier,
     t: Credits,
@@ -549,12 +631,18 @@ pub struct Token {
 }
 
 impl Token {
+    pub const BYTES: usize = NF_BYTES + CREDIT_BYTES + R_BYTES + CREDIT_BYTES + uov::N;
+
     pub fn credit(&self) -> Credits {
         self.t
     }
 
     pub fn refund(&self) -> Credits {
         self.x
+    }
+
+    pub fn balance(&self) -> Credits {
+        self.t.saturating_add(self.x)
     }
 
     pub fn nf(&self) -> &Nullifier {
@@ -567,6 +655,42 @@ impl Token {
 
     pub fn s(&self) -> &uov::Preimage {
         &self.s
+    }
+
+    pub fn verify(&self, pk: &PublicKey, ctx_iss: &Context) -> bool {
+        pk.eval(&self.s) == tag(&commit(&self.nf, ctx_iss, self.t, &self.r), self.x)
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        let mut off = 0;
+        out[off..off + NF_BYTES].copy_from_slice(&self.nf);
+        off += NF_BYTES;
+        out[off..off + CREDIT_BYTES].copy_from_slice(&self.t.to_le_bytes());
+        off += CREDIT_BYTES;
+        out[off..off + R_BYTES].copy_from_slice(&self.r);
+        off += R_BYTES;
+        out[off..off + CREDIT_BYTES].copy_from_slice(&self.x.to_le_bytes());
+        off += CREDIT_BYTES;
+        out[off..off + uov::N].copy_from_slice(&self.s);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        let mut off = 0;
+        let nf = bytes[off..off + NF_BYTES].try_into().ok()?;
+        off += NF_BYTES;
+        let t = Credits::from_le_bytes(bytes[off..off + CREDIT_BYTES].try_into().ok()?);
+        off += CREDIT_BYTES;
+        let r = bytes[off..off + R_BYTES].try_into().ok()?;
+        off += R_BYTES;
+        let x = Credits::from_le_bytes(bytes[off..off + CREDIT_BYTES].try_into().ok()?);
+        off += CREDIT_BYTES;
+        let s = bytes[off..off + uov::N].try_into().ok()?;
+        Some(Self { nf, t, r, x, s })
     }
 
     pub fn spend_request(
@@ -642,6 +766,14 @@ impl Token {
             },
             request: req,
         })
+    }
+}
+
+impl Drop for Token {
+    fn drop(&mut self) {
+        self.nf.zeroize();
+        self.r.zeroize();
+        self.s.zeroize();
     }
 }
 
@@ -723,26 +855,49 @@ pub fn issue_response(
     Ok(Some(sk.derive_preimage(&tag(&c, 0))))
 }
 
-pub fn spend_response(
-    sk: &uov::SecretKey,
-    request: &SpendRequest,
-    ctx_iss: &Context,
-    refund: Credits,
-) -> Option<SpendResponseResult> {
-    let nf: Nullifier = request[REQ_OFF_NF..REQ_OFF_NF + NF_BYTES]
+pub struct VerifiedSpend {
+    nf: Nullifier,
+    d: Credits,
+    c_next: Commitment,
+}
+
+impl VerifiedSpend {
+    pub fn nf(&self) -> Nullifier {
+        self.nf
+    }
+
+    pub fn amount(&self) -> Credits {
+        self.d
+    }
+}
+
+pub fn spend_request_nullifier(request: &SpendRequest) -> Nullifier {
+    request[REQ_OFF_NF..REQ_OFF_NF + NF_BYTES]
         .try_into()
-        .unwrap();
-    let d = Credits::from_le_bytes(
+        .unwrap()
+}
+
+pub fn spend_request_amount(request: &SpendRequest) -> Credits {
+    Credits::from_le_bytes(
         request[REQ_OFF_D..REQ_OFF_D + CREDIT_BYTES]
             .try_into()
             .unwrap(),
-    );
+    )
+}
+
+pub fn verify_spend(
+    pk: &PublicKey,
+    request: &SpendRequest,
+    ctx_iss: &Context,
+) -> Option<VerifiedSpend> {
+    let nf = spend_request_nullifier(request);
+    let d = spend_request_amount(request);
     let c_next: Commitment = request[REQ_OFF_C_NEXT..REQ_OFF_C_NEXT + COMMITMENT_BYTES]
         .try_into()
         .unwrap();
 
     let inst = SpendInstance {
-        pk: sk.expanded_public_key(),
+        pk,
         nf,
         d,
         c_next,
@@ -752,10 +907,32 @@ pub fn spend_response(
         return None;
     }
 
+    Some(VerifiedSpend { nf, d, c_next })
+}
+
+pub fn issue_refund(
+    sk: &uov::SecretKey,
+    verified: VerifiedSpend,
+    refund: Credits,
+) -> SpendResponseResult {
     let mut response = [0u8; SPEND_RESPONSE_BYTES];
     response[RESP_OFF_X..RESP_OFF_X + CREDIT_BYTES].copy_from_slice(&refund.to_le_bytes());
-    let s_next = sk.derive_preimage(&tag(&c_next, refund));
+    let s_next = sk.derive_preimage(&tag(&verified.c_next, refund));
     response[RESP_OFF_S..RESP_OFF_S + uov::N].copy_from_slice(&s_next);
 
-    Some(SpendResponseResult { response, nf, d })
+    SpendResponseResult {
+        response,
+        nf: verified.nf,
+        d: verified.d,
+    }
+}
+
+pub fn spend_response(
+    sk: &uov::SecretKey,
+    request: &SpendRequest,
+    ctx_iss: &Context,
+    refund: Credits,
+) -> Option<SpendResponseResult> {
+    let verified = verify_spend(sk.expanded_public_key(), request, ctx_iss)?;
+    Some(issue_refund(sk, verified, refund))
 }

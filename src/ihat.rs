@@ -1,5 +1,7 @@
 //! VOLE-IHAT (bound and unbound), a post-quantum Issuer-Hiding Anonymous Token protocol.
 
+use zeroize::Zeroize;
+
 use crate::crt_tables::SECPAR_BYTES;
 use crate::ct::{ct_eq_mask, ct_is_zero_mask};
 use crate::dst::{
@@ -640,12 +642,33 @@ pub struct PendingToken {
 }
 
 impl PendingToken {
+    pub const BYTES: usize = NF_BYTES + R_BYTES + uov::M;
+
     pub fn nf(&self) -> &Nullifier {
         &self.nf
     }
 
     pub fn r(&self) -> &Opening {
         &self.r
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        out[0..NF_BYTES].copy_from_slice(&self.nf);
+        out[NF_BYTES..NF_BYTES + R_BYTES].copy_from_slice(&self.r);
+        out[NF_BYTES + R_BYTES..].copy_from_slice(&self.t);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        Some(Self {
+            nf: bytes[0..NF_BYTES].try_into().ok()?,
+            r: bytes[NF_BYTES..NF_BYTES + R_BYTES].try_into().ok()?,
+            t: bytes[NF_BYTES + R_BYTES..].try_into().ok()?,
+        })
     }
 
     pub fn finalize_issue(self, pk: &PublicKey, response: &IssueResponse) -> Option<Token> {
@@ -660,6 +683,14 @@ impl PendingToken {
     }
 }
 
+impl Drop for PendingToken {
+    fn drop(&mut self) {
+        self.nf.zeroize();
+        self.r.zeroize();
+        self.t.zeroize();
+    }
+}
+
 pub struct Token {
     nf: Nullifier,
     r: Opening,
@@ -667,6 +698,8 @@ pub struct Token {
 }
 
 impl Token {
+    pub const BYTES: usize = NF_BYTES + R_BYTES + uov::N;
+
     pub fn nf(&self) -> &Nullifier {
         &self.nf
     }
@@ -677,6 +710,29 @@ impl Token {
 
     pub fn s(&self) -> &uov::Preimage {
         &self.s
+    }
+
+    pub fn verify(&self, pk: &PublicKey, ctx_iss: &Context, ctx_red: &Context) -> bool {
+        pk.eval(&self.s) == commit(&self.nf, ctx_iss, ctx_red, &self.r)
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        out[0..NF_BYTES].copy_from_slice(&self.nf);
+        out[NF_BYTES..NF_BYTES + R_BYTES].copy_from_slice(&self.r);
+        out[NF_BYTES + R_BYTES..].copy_from_slice(&self.s);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        Some(Self {
+            nf: bytes[0..NF_BYTES].try_into().ok()?,
+            r: bytes[NF_BYTES..NF_BYTES + R_BYTES].try_into().ok()?,
+            s: bytes[NF_BYTES + R_BYTES..].try_into().ok()?,
+        })
     }
 
     pub fn redeem_request(
@@ -722,6 +778,14 @@ impl Token {
             &rho,
         );
         Ok(req)
+    }
+}
+
+impl Drop for Token {
+    fn drop(&mut self) {
+        self.nf.zeroize();
+        self.r.zeroize();
+        self.s.zeroize();
     }
 }
 
@@ -813,12 +877,33 @@ pub struct PendingUnboundToken {
 }
 
 impl PendingUnboundToken {
+    pub const BYTES: usize = NF_KEY_BYTES + R_BYTES + uov::M;
+
     pub fn nf_key(&self) -> &NfKey {
         &self.nf_key
     }
 
     pub fn r(&self) -> &Opening {
         &self.r
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        out[0..NF_KEY_BYTES].copy_from_slice(&self.nf_key);
+        out[NF_KEY_BYTES..NF_KEY_BYTES + R_BYTES].copy_from_slice(&self.r);
+        out[NF_KEY_BYTES + R_BYTES..].copy_from_slice(&self.t);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        Some(Self {
+            nf_key: bytes[0..NF_KEY_BYTES].try_into().ok()?,
+            r: bytes[NF_KEY_BYTES..NF_KEY_BYTES + R_BYTES].try_into().ok()?,
+            t: bytes[NF_KEY_BYTES + R_BYTES..].try_into().ok()?,
+        })
     }
 
     pub fn finalize_issue(
@@ -837,6 +922,14 @@ impl PendingUnboundToken {
     }
 }
 
+impl Drop for PendingUnboundToken {
+    fn drop(&mut self) {
+        self.nf_key.zeroize();
+        self.r.zeroize();
+        self.t.zeroize();
+    }
+}
+
 pub struct UnboundToken {
     nf_key: NfKey,
     r: Opening,
@@ -844,6 +937,8 @@ pub struct UnboundToken {
 }
 
 impl UnboundToken {
+    pub const BYTES: usize = NF_KEY_BYTES + R_BYTES + uov::N;
+
     pub fn nf_key(&self) -> &NfKey {
         &self.nf_key
     }
@@ -854,6 +949,29 @@ impl UnboundToken {
 
     pub fn s(&self) -> &uov::Preimage {
         &self.s
+    }
+
+    pub fn verify(&self, pk: &PublicKey, ctx_iss: &Context) -> bool {
+        pk.eval(&self.s) == unbound_commit(&self.nf_key, ctx_iss, &self.r)
+    }
+
+    pub fn to_bytes(&self) -> [u8; Self::BYTES] {
+        let mut out = [0u8; Self::BYTES];
+        out[0..NF_KEY_BYTES].copy_from_slice(&self.nf_key);
+        out[NF_KEY_BYTES..NF_KEY_BYTES + R_BYTES].copy_from_slice(&self.r);
+        out[NF_KEY_BYTES + R_BYTES..].copy_from_slice(&self.s);
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != Self::BYTES {
+            return None;
+        }
+        Some(Self {
+            nf_key: bytes[0..NF_KEY_BYTES].try_into().ok()?,
+            r: bytes[NF_KEY_BYTES..NF_KEY_BYTES + R_BYTES].try_into().ok()?,
+            s: bytes[NF_KEY_BYTES + R_BYTES..].try_into().ok()?,
+        })
     }
 
     pub fn redeem_request(
@@ -912,6 +1030,14 @@ impl UnboundToken {
             &rho,
         );
         Ok(req)
+    }
+}
+
+impl Drop for UnboundToken {
+    fn drop(&mut self) {
+        self.nf_key.zeroize();
+        self.r.zeroize();
+        self.s.zeroize();
     }
 }
 

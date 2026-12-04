@@ -4,6 +4,7 @@
 
 use aes::cipher::{BlockEncrypt, KeyInit};
 use aes::{Aes128, Block};
+use zeroize::Zeroize;
 
 use crate::gf::{embed_gf256, gf256_inv, gf256_mul, Poly128};
 use crate::shake::Shake;
@@ -236,6 +237,10 @@ impl SecretKey {
         }
     }
 
+    pub fn to_bytes(&self) -> SecretKeyBytes {
+        self.sk_seed
+    }
+
     pub fn public_key_bytes(&self) -> &PublicKeyBytes {
         &self.pk_bytes
     }
@@ -305,6 +310,14 @@ impl SecretKey {
         }
 
         panic!("UOV preimage derivation failed after 256 attempts");
+    }
+}
+
+impl Drop for SecretKey {
+    fn drop(&mut self) {
+        self.sk_seed.zeroize();
+        self.o_mat.zeroize();
+        self.s_mat.zeroize();
     }
 }
 
