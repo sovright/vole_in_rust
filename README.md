@@ -9,6 +9,7 @@ A pure-Rust implementation of [`cloudflareresearch/vole-mole`](https://github.co
 - **PomFRIT** (`vole_in_rust::pomfrit`): Blind signatures with delayed instance binding and partial witness binding (5,643-byte signatures).
 - **VOLE-IHAT** (`vole_in_rust::ihat`): Issuer-Hiding Anonymous Tokens, both bound and unbound variants (up to 64 anchors).
 - **VOLE-ACT** (`vole_in_rust::act`): Anonymous Credit Tokens with stateful balance conservation and refunds across multiple spends.
+  Spend proofs are bound to a VOLEitH message `msg` (`spend_request`, `verify_spend`, `spend_response`): the verifier must pass the prover's `msg`, which is absorbed after the instance fields as VOLE-IHAT absorbs `challenge_digest`. An empty `msg` gives the unbound spend, the transcript the `act_kat.txt` vectors cover.
 - **Primitives**:
   - `vole_in_rust::uov`: Pure-Rust UOV key generation, expansion, constant-time evaluation, deterministic preimage derivation, and QuickSilver circuit evaluation.
   - `vole_in_rust::keccak`: Keccak-p[800, 12] permutation and segmented degree-9 QuickSilver arithmetization.
