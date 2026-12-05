@@ -6,6 +6,13 @@ license = "BSD-3-Clause"
 description = "Rust implementation of cloudflareresearch/vole-mole (PomFRIT, VOLE-IHAT, VOLE-ACT)"
 repository = "https://github.com/sovright/vole_in_rust"
 
+[features]
+# JavaScript hosts (browsers, Node) on wasm32-unknown-unknown: getrandom 0.2
+# has no default source there and needs its `js` backend. getrandom adds
+# wasm-bindgen and js-sys only for wasm*-unknown-unknown targets, so other
+# targets, including native and wasm32-unknown-emscripten, are unchanged.
+wasm_js = ["getrandom/js"]
+
 [dependencies]
 getrandom = "0.2"
 aes = "0.8"

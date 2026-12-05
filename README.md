@@ -30,6 +30,12 @@ let sig = issue.pending.finalize_issue(&pk, &resp).expect("valid response");
 assert!(pomfrit::verify(&pk, msg, &sig));
 ```
 
+## Features
+
+- `wasm_js` (off by default): randomness for JavaScript hosts on
+  `wasm32-unknown-unknown`, through getrandom's `js` backend. Without it that
+  target does not compile. Other targets ignore it.
+
 ## Testing
 
 All Known Answer Tests (KATs) from `vole-mole` (`keccak_kat.txt`, `ihat_kat.txt`, `unbound_ihat_kat.txt`, `act_kat.txt`) are verified bit-for-bit:
