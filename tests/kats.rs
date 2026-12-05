@@ -388,7 +388,13 @@ fn test_act_kats() {
             );
 
             let spend_res = token
-                .spend_request_with_seed(issuer_sk.expanded_public_key(), d, &ctx_iss, &spend_seed)
+                .spend_request_with_seed(
+                    issuer_sk.expanded_public_key(),
+                    d,
+                    &ctx_iss,
+                    b"",
+                    &spend_seed,
+                )
                 .expect("spend_request failed");
             assert_eq!(*spend_res.pending_spend.nf(), expected_nf_next);
             assert_eq!(spend_res.pending_spend.t(), expected_t_next);
@@ -399,8 +405,9 @@ fn test_act_kats() {
                 "vec {vec_idx} spend {spend_idx} spend_request"
             );
 
-            let resp_res = act::spend_response(&issuer_sk, &spend_res.request, &ctx_iss, refund)
-                .expect("spend_response failed");
+            let resp_res =
+                act::spend_response(&issuer_sk, &spend_res.request, &ctx_iss, b"", refund)
+                    .expect("spend_response failed");
             assert_eq!(resp_res.nf, expected_spent_nf);
             assert_eq!(resp_res.d, d);
             assert_eq!(resp_res.response, expected_spend_response);

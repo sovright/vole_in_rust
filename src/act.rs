@@ -344,6 +344,8 @@ struct SpendInstance<'a> {
     d: Credits,
     c_next: Commitment,
     ctx_iss: Context,
+    /// VOLEitH message the proof is bound to; empty for an unbound spend.
+    msg: &'a [u8],
 }
 
 struct SpendRelation;
@@ -363,6 +365,9 @@ impl VoleithRelation for SpendRelation {
         hasher.update(&x.d.to_le_bytes());
         hasher.update(&x.c_next);
         hasher.update(&x.ctx_iss);
+        // VOLEitH message, absorbed after the fixed-size instance fields the way
+        // VOLE-IHAT absorbs `challenge_digest`. Empty: the unbound transcript.
+        hasher.update(x.msg);
     }
 
     fn constraints<Q: QsBackend>(
@@ -693,15 +698,19 @@ impl Token {
         Some(Self { nf, t, r, x, s })
     }
 
+    /// Spends `d` credits with a proof bound to `msg`, the VOLEitH message.
+    /// The verifier must pass the same `msg` to [`verify_spend`]; an empty
+    /// `msg` gives the unbound spend.
     pub fn spend_request(
         self,
         pk: &PublicKey,
         d: Credits,
         ctx_iss: &Context,
+        msg: &[u8],
     ) -> Result<SpendRequestResult, &'static str> {
         let mut seed = [0u8; SEED_BYTES];
         getrandom::getrandom(&mut seed).expect("OS RNG failed");
-        self.spend_request_with_seed(pk, d, ctx_iss, &seed)
+        self.spend_request_with_seed(pk, d, ctx_iss, msg, &seed)
     }
 
     pub fn spend_request_with_seed(
@@ -709,6 +718,7 @@ impl Token {
         pk: &PublicKey,
         d: Credits,
         ctx_iss: &Context,
+        msg: &[u8],
         seed: &Seed,
     ) -> Result<SpendRequestResult, &'static str> {
         if pk.eval(&self.s) != tag(&commit(&self.nf, ctx_iss, self.t, &self.r), self.x) {
@@ -749,6 +759,7 @@ impl Token {
             d,
             c_next,
             ctx_iss: *ctx_iss,
+            msg,
         };
         voleith_prove::<SpendRelation, SPEND_QS_DEGREE>(
             &mut req[REQ_OFF_PROOF..],
@@ -885,10 +896,12 @@ pub fn spend_request_amount(request: &SpendRequest) -> Credits {
     )
 }
 
+/// Verifies a spend proof bound to `msg`, the VOLEitH message the prover used.
 pub fn verify_spend(
     pk: &PublicKey,
     request: &SpendRequest,
     ctx_iss: &Context,
+    msg: &[u8],
 ) -> Option<VerifiedSpend> {
     let nf = spend_request_nullifier(request);
     let d = spend_request_amount(request);
@@ -902,6 +915,7 @@ pub fn verify_spend(
         d,
         c_next,
         ctx_iss: *ctx_iss,
+        msg,
     };
     if !voleith_verify::<SpendRelation, SPEND_QS_DEGREE>(&request[REQ_OFF_PROOF..], &inst) {
         return None;
@@ -931,8 +945,9 @@ pub fn spend_response(
     sk: &uov::SecretKey,
     request: &SpendRequest,
     ctx_iss: &Context,
+    msg: &[u8],
     refund: Credits,
 ) -> Option<SpendResponseResult> {
-    let verified = verify_spend(sk.expanded_public_key(), request, ctx_iss)?;
+    let verified = verify_spend(sk.expanded_public_key(), request, ctx_iss, msg)?;
     Some(issue_refund(sk, verified, refund))
 }
